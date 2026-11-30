@@ -1,55 +1,57 @@
 # Queen's Domain Save Editor
 
-Windows/Linux 本地桌面存档编辑器。存档只在本机读取和写入，不会上传。
+[简体中文](README.zh-CN.md)
 
-## 当前功能
+A local desktop save editor for Windows and Linux. Save files are processed on your computer and are never uploaded.
 
-- 打开 `World*.sav`，验证 GVAS 格式与无损往返能力。
-- 查看/编辑背包物品数量，包括将已存在的 0 数量条目改为拥有。
-- 从游戏 `.pak` 文件载入物品名称，并按名称搜索、添加对应物品。
-- 也可在高级选项中手动输入 `/Game/Items/...` 资源路径。
-- 编辑已有武器等级。
-- 设置三个饰品槽、三个投掷武器槽和三个主武器槽；装备物品会自动加入背包。
-- 编辑已解锁传送点、已收集笔记和已访问存档点；可从本机游戏 PAK 添加尚未记录的条目。
-- 未识别的世界进度路径和笔记数组中的 `"None"` 占位值会保留。
-- 导出到新文件，并重新解析校验；不会覆盖源存档或已存在的目标文件。
+## Features
 
-目前可编辑背包、武器等级、九个装备槽及上述三类世界进度。其他存档字段、`Challenges` 和成就尚未支持。
+- Open `World*.sav` files and verify GVAS format and lossless round-trip compatibility.
+- View and edit inventory item quantities, including changing an existing zero-quantity entry to owned.
+- Load item names from the game's `.pak` file to search for and add items by name.
+- Optionally enter a `/Game/Items/...` asset path manually using the advanced option.
+- Edit levels of existing weapons.
+- Configure three accessory slots, three throwing weapon slots, and three main weapon slots. Equipped items are automatically added to the inventory.
+- Edit unlocked teleporters, collected notes, and visited save points. Entries can be added from the local game PAK.
+- Preserve unrecognized world-progress paths and the `"None"` placeholder in the notes array.
+- Export to a new file and verify it by parsing it again. The source save and any existing output file are never overwritten.
 
-## 使用
+The editor currently supports inventory, weapon levels, nine equipment slots, and the three world-progress categories above. Other save fields, `Challenges`, and achievements are not supported.
 
-1. 关闭游戏，避免它在运行时覆盖存档。
-2. 运行本工具，打开 `World0.sav` 或其他 `World*.sav`。
-3. 点击“Load Game Data...”，选择游戏安装目录下 `QueensDomain/Content/Paks/QueensDomain-WindowsNoEditor.pak`，即可按名称搜索物品，并载入可编辑的世界进度条目。
-4. 修改物品数量、武器等级、装备槽，或在“World Progress”页勾选想要解锁/收集/访问的条目。
-5. 点击“Save As...”，导出一个新 `.sav` 文件。
-6. 先备份存档目录，再用导出的文件替换对应 `World*.sav`；首次测试建议保留原始文件和备份。
-7. 如果 Steam Cloud 提示冲突，选择保留刚导出的本地存档。
+## Usage
 
-存档常见位置：
+1. Close the game so it cannot overwrite the save while you are editing.
+2. Launch the editor and open `World0.sav` or another `World*.sav` file.
+3. Click **Load Game Data...** and select `QueensDomain/Content/Paks/QueensDomain-WindowsNoEditor.pak` from the game installation directory. This loads searchable item names and world-progress entries.
+4. Edit item quantities, weapon levels, equipment slots, or check entries to unlock, collect, or visit on the **World Progress** tab.
+5. Click **Save As...** to export a new `.sav` file.
+6. Back up your save directory before replacing the corresponding `World*.sav` with the exported file. Keep the original and a backup when testing for the first time.
+7. If Steam Cloud reports a conflict, choose to keep the newly exported local save.
 
-- Windows：`%LOCALAPPDATA%\QueensDomain\Saved\SaveGames\<SteamID>\`
-- Steam/Proton：`~/.local/share/Steam/steamapps/compatdata/1799840/pfx/drive_c/users/steamuser/AppData/Local/QueensDomain/Saved/SaveGames/<SteamID>/`
+Common save locations:
 
-部分 Steam 安装位置不同，按实际 Steam library 路径查找。
+- Windows: `%LOCALAPPDATA%\QueensDomain\Saved\SaveGames\<SteamID>\`
+- Steam/Proton: `~/.local/share/Steam/steamapps/compatdata/1799840/pfx/drive_c/users/steamuser/AppData/Local/QueensDomain/Saved/SaveGames/<SteamID>/`
 
-## 构建
+Steam library locations may differ; use the path for your installation.
 
-需要 Rust stable 工具链及可用的图形桌面环境：
+## Build
+
+Rust stable and a working desktop graphics environment are required:
 
 ```sh
 cd QD
 cargo run --release
 ```
 
-首次构建会从 crates.io 下载 Rust 依赖。Linux 桌面可能还需要系统的 X11/Wayland 图形库。
+The first build downloads Rust dependencies from crates.io. Linux desktops may also need system X11/Wayland graphics libraries.
 
-## 存档安全与兼容性
+## Save Safety and Compatibility
 
-工具使用 `uesave` 读取和写入 UE4 GVAS。无法逐字节无损往返、关键字段格式不符或导出校验失败时会报错停止，不会修改源存档。编辑器只会写入一个新文件；目标路径已存在时不会覆盖。
+The editor uses `uesave` to read and write UE4 GVAS saves. It stops with an error if a save cannot be round-tripped losslessly, required fields have an unexpected format, or export verification fails. It never modifies the source save. The editor only creates a new file and refuses to overwrite an existing destination.
 
-物品按游戏内部资源路径标识。按名称搜索时，编辑器从本地游戏 `.pak` 中读取物品数据和名称字符串，并将选中名称映射到存档所需的准确资源路径；不依赖 wiki 名称猜测。也可在高级选项中输入资源路径。
+Items are identified by their in-game asset paths. When searching by name, the editor reads item data and name strings from the local game `.pak` and maps the selected name to the exact asset path used by the save; it does not guess paths from wiki names. Asset paths can also be entered manually using the advanced option.
 
-## 来源与许可
+## Credits and Licenses
 
-存档字段和资源路径的研究参考了 [Skryvvara/qd-tools](https://github.com/Skryvvara/qd-tools) 的 `qd-save-report`（MIT）；GVAS 读写由 [trumank/uesave](https://github.com/trumank/uesave) 提供（MIT）。第三方代码未复制进本工具，具体依赖与版本记录于 `Cargo.lock`。
+Save-field and asset-path research was informed by [`qd-save-report`](https://github.com/Skryvvara/qd-tools) from [Skryvvara/qd-tools](https://github.com/Skryvvara/qd-tools) (MIT). GVAS reading and writing are provided by [trumank/uesave](https://github.com/trumank/uesave) (MIT). Third-party code was not copied into this tool. Dependency versions and licenses are documented in `Cargo.lock`.
