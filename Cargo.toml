@@ -1,0 +1,14 @@
+[package]
+name = "qd-save-editor"
+version = "0.1.0"
+edition = "2021"
+description = "Local save editor for Queen's Domain"
+
+[dependencies]
+eframe = "0.31.1"
+rfd = "0.15.3"
+uesave = "0.7.1"
+
+[profile.release]
+lto = true
+codegen-units = 1
