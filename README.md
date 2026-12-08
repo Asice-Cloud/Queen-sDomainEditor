@@ -14,6 +14,7 @@ A local desktop save editor for Windows and Linux. Save files are processed on y
 - Configure three accessory slots, three throwing weapon slots, and three main weapon slots. Equipped items are automatically added to the inventory.
 - Edit unlocked teleporters, collected notes, and visited save points. Entries can be added from the local game PAK.
 - Preserve unrecognized world-progress paths and the `"None"` placeholder in the notes array.
+- Some save slots may not contain all world-progress fields. Missing fields are preserved and shown as unavailable instead of preventing the save from opening.
 - Export to a new file and verify it by parsing it again. The source save and any existing output file are never overwritten.
 
 The editor currently supports inventory, weapon levels, nine equipment slots, and the three world-progress categories above. Other save fields, `Challenges`, and achievements are not supported.
@@ -24,7 +25,7 @@ The editor currently supports inventory, weapon levels, nine equipment slots, an
 2. Launch the editor and open `World0.sav` or another `World*.sav` file.
 3. Click **Load Game Data...** and select `QueensDomain/Content/Paks/QueensDomain-WindowsNoEditor.pak` from the game installation directory. This loads searchable item names and world-progress entries.
 4. Edit item quantities, weapon levels, equipment slots, or check entries to unlock, collect, or visit on the **World Progress** tab.
-5. Click **Save As...** to export a new `.sav` file.
+5. Click **Save As...**, choose any folder, and export a new `.sav` file.
 6. Back up your save directory before replacing the corresponding `World*.sav` with the exported file. Keep the original and a backup when testing for the first time.
 7. If Steam Cloud reports a conflict, choose to keep the newly exported local save.
 
@@ -48,7 +49,7 @@ The first build downloads Rust dependencies from crates.io. Linux desktops may a
 
 ## Save Safety and Compatibility
 
-The editor uses `uesave` to read and write UE4 GVAS saves. It stops with an error if a save cannot be round-tripped losslessly, required fields have an unexpected format, or export verification fails. It never modifies the source save. The editor only creates a new file and refuses to overwrite an existing destination.
+The editor uses `uesave` to read and write UE4 GVAS saves. It stops with an error if a save cannot be round-tripped losslessly, required fields have an unexpected format, or export verification fails. It never modifies the source save. The Save As dialog can export to any folder; the editor only creates a new `.sav` file and refuses to overwrite an existing destination.
 
 Items are identified by their in-game asset paths. When searching by name, the editor reads item data and name strings from the local game `.pak` and maps the selected name to the exact asset path used by the save; it does not guess paths from wiki names. Asset paths can also be entered manually using the advanced option.
 

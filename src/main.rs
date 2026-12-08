@@ -159,13 +159,10 @@ impl QdSaveEditor {
         let Some(loaded) = &self.loaded else {
             return;
         };
-        let mut dialog = rfd::FileDialog::new()
+        let dialog = rfd::FileDialog::new()
             .set_title("Export edited Queen's Domain save")
             .add_filter("Queen's Domain save", &["sav"])
             .set_file_name(default_output_name(&loaded.source_path));
-        if let Some(parent) = loaded.source_path.parent() {
-            dialog = dialog.set_directory(parent);
-        }
         let (sender, receiver) = mpsc::channel();
         self.save_dialog_receiver = Some(receiver);
         self.status = Some((true, "Waiting for export location...".into()));
@@ -655,8 +652,14 @@ fn world_progress_group(
     ui: &mut egui::Ui,
     title: &str,
     candidates: &[WorldProgressItem],
-    selected_paths: &mut Vec<String>,
+    selected_paths: &mut Option<Vec<String>>,
 ) -> bool {
+    let Some(selected_paths) = selected_paths else {
+        ui.label(format!(
+            "{title}: This save does not contain this progress field."
+        ));
+        return false;
+    };
     let selected_count = candidates
         .iter()
         .filter(|candidate| selected_paths.contains(&candidate.path))

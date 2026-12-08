@@ -64,9 +64,9 @@ pub struct EquipmentSlot {
 
 #[derive(Debug, Default)]
 pub struct WorldProgress {
-    pub unlocked_teleporters: Vec<String>,
-    pub collected_notes: Vec<String>,
-    pub save_points_visited: Vec<String>,
+    pub unlocked_teleporters: Option<Vec<String>>,
+    pub collected_notes: Option<Vec<String>>,
+    pub save_points_visited: Option<Vec<String>>,
 }
 
 pub struct LoadedSave {
@@ -117,9 +117,9 @@ impl LoadedSave {
             .collect();
 
         let world_progress = WorldProgress {
-            unlocked_teleporters: read_object_array(&save, TELEPORTERS_PROPERTY)?,
-            collected_notes: read_object_array(&save, NOTES_PROPERTY)?,
-            save_points_visited: read_object_array(&save, SAVE_POINTS_PROPERTY)?,
+            unlocked_teleporters: read_optional_object_array(&save, TELEPORTERS_PROPERTY)?,
+            collected_notes: read_optional_object_array(&save, NOTES_PROPERTY)?,
+            save_points_visited: read_optional_object_array(&save, SAVE_POINTS_PROPERTY)?,
         };
 
         let player_level = match property(&save, "SavedPlayerLevel")? {
@@ -305,20 +305,35 @@ fn read_int_string_map(save: &Save, property_name: &str) -> Result<HashMap<i32, 
     Ok(result)
 }
 
-fn read_object_array(save: &Save, property_name: &str) -> Result<Vec<String>, String> {
-    match property(save, property_name)? {
-        Property::Array(ValueVec::Object(values)) => Ok(values.clone()),
+fn read_optional_object_array(
+    save: &Save,
+    property_name: &str,
+) -> Result<Option<Vec<String>>, String> {
+    let Some(value) = save
+        .root
+        .properties
+        .0
+        .iter()
+        .find_map(|(key, value)| (key.1 == property_name).then_some(value))
+    else {
+        return Ok(None);
+    };
+    match value {
+        Property::Array(ValueVec::Object(values)) => Ok(Some(values.clone())),
         _ => Err(format!(
             "{property_name} is not an ObjectProperty array and cannot be safely edited."
         )),
     }
 }
 
-fn replace_object_array(
+fn replace_optional_object_array(
     save: &mut Save,
     property_name: &str,
-    values: &[String],
+    values: Option<&[String]>,
 ) -> Result<(), String> {
+    let Some(values) = values else {
+        return Ok(());
+    };
     match property_mut(save, property_name)? {
         Property::Array(ValueVec::Object(current)) => {
             *current = values.to_vec();
@@ -392,9 +407,15 @@ fn apply_edits(
     equipment: &[EquipmentSlot],
     world_progress: &WorldProgress,
 ) -> Result<(), String> {
+    let mut original_asset_paths: HashSet<String> = read_string_int_map(save, INVENTORY_PROPERTY)?
+        .into_keys()
+        .collect();
+    original_asset_paths.extend(read_int_string_map(save, EQUIPMENT_SLOTS_PROPERTY)?.into_values());
+    let original_weapon_levels = read_string_int_map(save, WEAPON_LEVELS_PROPERTY)?;
+
     let mut quantities = BTreeMap::new();
     for item in items {
-        validate_asset_path(&item.path)?;
+        validate_asset_path_for_save(&item.path, &original_asset_paths)?;
         if !(0..=MAX_QUANTITY).contains(&item.quantity) {
             return Err(format!("Item quantity is out of range: {}", item.path));
         }
@@ -408,9 +429,7 @@ fn apply_edits(
             ));
         }
         if item.edit_weapon_level {
-            if !is_main_weapon(&item.path) || !(1..=MAX_WEAPON_LEVEL).contains(&item.weapon_level) {
-                return Err(format!("Weapon level is out of range: {}", item.path));
-            }
+            validate_weapon_level_for_save(&item.path, item.weapon_level, &original_weapon_levels)?;
         }
     }
 
@@ -420,7 +439,7 @@ fn apply_edits(
             return Err(format!("Unsupported weapon slot: {}", slot.id));
         }
         if let Some(path) = &slot.item_path {
-            validate_asset_path(path)?;
+            validate_asset_path_for_save(path, &original_asset_paths)?;
             if !item_fits_slot(slot.id, path) {
                 return Err(format!(
                     "{} cannot be equipped in {}: {path}",
@@ -479,17 +498,46 @@ fn apply_edits(
         }
     }
     validate_world_progress(world_progress)?;
-    replace_object_array(
+    replace_optional_object_array(
         save,
         TELEPORTERS_PROPERTY,
-        &world_progress.unlocked_teleporters,
+        world_progress.unlocked_teleporters.as_deref(),
     )?;
-    replace_object_array(save, NOTES_PROPERTY, &world_progress.collected_notes)?;
-    replace_object_array(
+    replace_optional_object_array(
+        save,
+        NOTES_PROPERTY,
+        world_progress.collected_notes.as_deref(),
+    )?;
+    replace_optional_object_array(
         save,
         SAVE_POINTS_PROPERTY,
-        &world_progress.save_points_visited,
+        world_progress.save_points_visited.as_deref(),
     )?;
+    Ok(())
+}
+
+fn validate_asset_path_for_save(
+    path: &str,
+    original_asset_paths: &HashSet<String>,
+) -> Result<(), String> {
+    if original_asset_paths.contains(path) {
+        Ok(())
+    } else {
+        validate_asset_path(path)
+    }
+}
+
+fn validate_weapon_level_for_save(
+    path: &str,
+    level: i32,
+    original_weapon_levels: &HashMap<String, i32>,
+) -> Result<(), String> {
+    if original_weapon_levels.get(path) == Some(&level) {
+        return Ok(());
+    }
+    if !is_main_weapon(path) || !(1..=MAX_WEAPON_LEVEL).contains(&level) {
+        return Err(format!("Weapon level is out of range: {path}"));
+    }
     Ok(())
 }
 
@@ -497,16 +545,23 @@ fn validate_world_progress(progress: &WorldProgress) -> Result<(), String> {
     for (property_name, paths, prefix) in [
         (
             TELEPORTERS_PROPERTY,
-            &progress.unlocked_teleporters,
+            progress.unlocked_teleporters.as_deref(),
             "/Game/Blueprints/Areas/",
         ),
-        (NOTES_PROPERTY, &progress.collected_notes, "/Game/Notes/"),
+        (
+            NOTES_PROPERTY,
+            progress.collected_notes.as_deref(),
+            "/Game/Notes/",
+        ),
         (
             SAVE_POINTS_PROPERTY,
-            &progress.save_points_visited,
+            progress.save_points_visited.as_deref(),
             "/Game/Blueprints/Areas/",
         ),
     ] {
+        let Some(paths) = paths else {
+            continue;
+        };
         let mut unique = HashSet::new();
         for path in paths {
             if path == "None" {
@@ -631,6 +686,37 @@ mod tests {
     }
 
     #[test]
+    fn existing_save_asset_paths_are_preserved_but_new_paths_are_validated() {
+        let existing_path = "/Game/Blueprints/LegacyAsset.LegacyAsset".to_owned();
+        let original_asset_paths = HashSet::from([existing_path.clone()]);
+
+        assert!(validate_asset_path_for_save(&existing_path, &original_asset_paths).is_ok());
+        assert!(validate_asset_path_for_save(
+            "/Game/Blueprints/NewAsset.NewAsset",
+            &original_asset_paths
+        )
+        .is_err());
+        assert!(validate_asset_path_for_save(
+            "/Game/Items/Weapons/Test/Test.Test",
+            &original_asset_paths
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn existing_weapon_levels_are_preserved_but_edits_are_validated() {
+        let original_levels = HashMap::from([(
+            "/Game/Items/Weapons/CookingPot/CookingPot_Item.CookingPot_Item".to_owned(),
+            0,
+        )]);
+        let path = "/Game/Items/Weapons/CookingPot/CookingPot_Item.CookingPot_Item";
+
+        assert!(validate_weapon_level_for_save(path, 0, &original_levels).is_ok());
+        assert!(validate_weapon_level_for_save(path, 5, &original_levels).is_ok());
+        assert!(validate_weapon_level_for_save(path, 100, &original_levels).is_err());
+    }
+
+    #[test]
     fn daggers_are_not_accepted_in_main_weapon_slots() {
         assert!(is_main_weapon(
             "/Game/Items/Weapons/FinalClaw/FinalClaw_Item.FinalClaw_Item"
@@ -684,55 +770,131 @@ mod tests {
     #[test]
     fn world_progress_rejects_paths_outside_expected_game_content() {
         let valid = WorldProgress {
-            unlocked_teleporters: vec![
+            unlocked_teleporters: Some(vec![
                 "/Game/Blueprints/Areas/1GreenRuins/Ruins_Teleporter.Ruins_Teleporter".into(),
-            ],
-            collected_notes: vec!["None".into()],
-            save_points_visited: vec![],
+            ]),
+            collected_notes: Some(vec!["None".into()]),
+            save_points_visited: Some(vec![]),
         };
         assert!(validate_world_progress(&valid).is_ok());
 
         let invalid = WorldProgress {
-            unlocked_teleporters: vec!["/Game/Items/Bad.Bad".into()],
+            unlocked_teleporters: Some(vec!["/Game/Items/Bad.Bad".into()]),
             ..WorldProgress::default()
         };
         assert!(validate_world_progress(&invalid).is_err());
     }
 
     #[test]
+    fn missing_world_progress_fields_are_valid_and_preserved() {
+        assert!(validate_world_progress(&WorldProgress::default()).is_ok());
+    }
+
+    #[test]
     #[ignore = "Requires a local Queen's Domain save; set QD_GAME_SAVE to run"]
     fn edits_world_progress_in_real_save_and_reparses() {
         let path = std::env::var_os("QD_GAME_SAVE").expect("set QD_GAME_SAVE to a World*.sav");
-        let loaded = LoadedSave::open(Path::new(&path)).unwrap();
-        let mut world_progress = loaded.world_progress;
+        let mut loaded = LoadedSave::open(Path::new(&path)).unwrap();
         let teleporter = "/Game/Blueprints/Areas/1GreenRuins/Ruins_Teleporter.Ruins_Teleporter";
         let note = "/Game/Notes/Tutorials/Intro_Guide.Intro_Guide";
         let save_point = "/Game/Blueprints/Areas/1GreenRuins/GR_Camp_Save.GR_Camp_Save";
-        set_progress_value(&mut world_progress.unlocked_teleporters, teleporter, true);
-        set_progress_value(&mut world_progress.collected_notes, note, true);
-        set_progress_value(&mut world_progress.save_points_visited, save_point, true);
+        set_progress_value(
+            loaded
+                .world_progress
+                .unlocked_teleporters
+                .as_mut()
+                .expect("World0 should include unlocked teleporters"),
+            teleporter,
+            true,
+        );
+        set_progress_value(
+            loaded
+                .world_progress
+                .collected_notes
+                .as_mut()
+                .expect("World0 should include collected notes"),
+            note,
+            true,
+        );
+        set_progress_value(
+            loaded
+                .world_progress
+                .save_points_visited
+                .as_mut()
+                .expect("World0 should include visited save points"),
+            save_point,
+            true,
+        );
 
         let mut edited_save = parse_save(&loaded.original_bytes).unwrap();
         apply_edits(
             &mut edited_save,
             &loaded.items,
             &loaded.equipment,
-            &world_progress,
+            &loaded.world_progress,
         )
         .unwrap();
         let mut bytes = Vec::new();
         edited_save.write(&mut bytes).unwrap();
         let reparsed_save = parse_save(&bytes).unwrap();
         assert_eq!(reparsed_save, edited_save);
-        assert!(read_object_array(&reparsed_save, TELEPORTERS_PROPERTY)
+        assert!(
+            read_optional_object_array(&reparsed_save, TELEPORTERS_PROPERTY)
+                .unwrap()
+                .unwrap()
+                .contains(&teleporter.to_owned())
+        );
+        assert!(read_optional_object_array(&reparsed_save, NOTES_PROPERTY)
             .unwrap()
-            .contains(&teleporter.to_owned()));
-        assert!(read_object_array(&reparsed_save, NOTES_PROPERTY)
             .unwrap()
             .contains(&note.to_owned()));
-        assert!(read_object_array(&reparsed_save, SAVE_POINTS_PROPERTY)
+        assert!(
+            read_optional_object_array(&reparsed_save, SAVE_POINTS_PROPERTY)
+                .unwrap()
+                .unwrap()
+                .contains(&save_point.to_owned())
+        );
+
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
-            .contains(&save_point.to_owned()));
+            .as_nanos();
+        let output_path = std::env::temp_dir().join(format!(
+            "qd-save-editor-test-{}-{nonce}.sav",
+            std::process::id()
+        ));
+        loaded.export(&output_path).unwrap();
+        let exported = LoadedSave::open(&output_path).unwrap();
+        assert!(exported
+            .world_progress
+            .unlocked_teleporters
+            .unwrap()
+            .contains(&teleporter.to_owned()));
+        std::fs::remove_file(output_path).unwrap();
+    }
+
+    #[test]
+    #[ignore = "Requires a local save without world-progress fields; set QD_GAME_SAVE to run"]
+    fn opens_and_exports_save_with_missing_world_progress_fields() {
+        let path = std::env::var_os("QD_GAME_SAVE").expect("set QD_GAME_SAVE to a World*.sav");
+        let loaded = LoadedSave::open(Path::new(&path)).unwrap();
+        assert!(
+            loaded.world_progress.unlocked_teleporters.is_none(),
+            "The test save should not contain UnlockedTeleporters"
+        );
+
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let output_path = std::env::temp_dir().join(format!(
+            "qd-save-editor-test-{}-{nonce}.sav",
+            std::process::id()
+        ));
+        loaded.export(&output_path).unwrap();
+        let exported = LoadedSave::open(&output_path).unwrap();
+        assert!(exported.world_progress.unlocked_teleporters.is_none());
+        std::fs::remove_file(output_path).unwrap();
     }
 
     #[test]
